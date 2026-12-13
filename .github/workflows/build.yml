@@ -38,8 +38,9 @@ jobs:
 
       - name: 打包成 IPA（巨魔可装的无签名包）
         run: |
-          APP="build/Build/Products/Release-iphoneos/YingXiaoHe.app"
-          if [ ! -d "$APP" ]; then
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" -type d | head -1)
+          echo "找到产物: $APP"
+          if [ -z "$APP" ] || [ ! -d "$APP" ]; then
             echo "编译产物不存在："
             find build -name "*.app" -maxdepth 6
             exit 1
