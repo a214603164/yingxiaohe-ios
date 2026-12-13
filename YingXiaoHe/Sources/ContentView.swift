@@ -1,128 +1,57 @@
 import SwiftUI
 
-/// 连接页：输入/修改服务器地址、测试连接、拉取视频后进入播放页
+/// 一次播放请求：视频列表 + 起始下标
+struct PlayRequest: Identifiable {
+    let id = UUID()
+    let videos: [Video]
+    let index: Int
+}
+
+/// 主容器：底部 TabBar（首页 / 分类 / 收藏 / 我的）+ 全局全屏播放页
 struct ContentView: View {
-    @State private var host: String = ServerConfig.host
-    @State private var port: String = ServerConfig.port
-    @State private var status: String = ""
-    @State private var busy: Bool = false
-    @State private var videos: [Video] = []
-    @State private var showFeed: Bool = false
+    @StateObject private var store = LibraryStore()
+    @State private var tab: TabItem = .home
+    @State private var playRequest: PlayRequest?
+
+    enum TabItem: Int {
+        case home = 0, category = 1, collection = 2, mine = 3
+    }
 
     var body: some View {
-        ZStack {
-            // 背景渐变
-            LinearGradient(gradient: Gradient(colors: [Color(.systemBackground), Color(.secondarySystemBackground)]),
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
+        TabView(selection: $tab) {
+            HomePage(play: play)
+                .tabItem { Label("首页", systemImage: "house.fill") }
+                .tag(TabItem.home)
 
-            ScrollView {
-                VStack(spacing: 24) {
-                    // 顶部标识
-                    VStack(spacing: 8) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 20)
-                                .fill(LinearGradient(gradient: Gradient(colors: [.purple, .pink]), startPoint: .topLeading, endPoint: .bottomTrailing))
-                                .frame(width: 76, height: 76)
-                            Image(systemName: "play.rectangle.fill")
-                                .font(.system(size: 34))
-                                .foregroundColor(.white)
-                        }
-                        Text("映小盒").font(.title.bold())
-                        Text("本地视频 · 竖屏播放").font(.subheadline).foregroundColor(.secondary)
-                    }
-                    .padding(.top, 32)
+            CategoryPage(play: play)
+                .tabItem { Label("分类", systemImage: "square.grid.2x2.fill") }
+                .tag(TabItem.category)
 
-                    // 表单
-                    VStack(alignment: .leading, spacing: 16) {
-                        Label("服务器地址", systemImage: "server.rack")
-                            .font(.headline)
-                        TextField("192.168.1.15", text: $host)
-                            .textFieldStyle(.roundedBorder)
-                            .autocapitalization(.none)
-                            .disableAutocorrection(true)
-                            .keyboardType(.URL)
+            CollectionPage(play: play)
+                .tabItem { Label("收藏", systemImage: "heart.fill") }
+                .tag(TabItem.collection)
 
-                        Label("端口", systemImage: "number")
-                            .font(.headline)
-                        TextField("8080", text: $port)
-                            .textFieldStyle(.roundedBorder)
-                            .keyboardType(.numberPad)
-
-                        Text("当前地址：\(ServerConfig.baseURL)\n手机需与服务器电脑在同一 WiFi")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                    .padding()
-                    .background(RoundedRectangle(cornerRadius: 16).fill(Color(.secondarySystemBackground)))
-
-                    // 连接按钮
-                    Button(action: connectTapped) {
-                        HStack {
-                            if busy { ProgressView().progressViewStyle(.circular) }
-                            Text(busy ? "连接中…" : "连接服务器")
-                                .fontWeight(.semibold)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(LinearGradient(gradient: Gradient(colors: [.purple, .pink]), startPoint: .leading, endPoint: .trailing))
-                        .foregroundColor(.white)
-                        .cornerRadius(14)
-                    }
-                    .disabled(busy)
-
-                    if !status.isEmpty {
-                        Text(status)
-                            .font(.subheadline)
-                            .foregroundColor(status.contains("失败") || status.contains("没有") ? .red : .secondary)
-                            .multilineTextAlignment(.center)
-                    }
-
-                    Spacer(minLength: 40)
-                }
-                .padding(.horizontal, 24)
-            }
+            MinePage()
+                .tabItem { Label("我的", systemImage: "person.crop.circle.fill") }
+                .tag(TabItem.mine)
         }
-        .fullScreenCover(isPresented: $showFeed) {
-            VideoFeedView(videos: videos)
-        }
-        .onAppear {
-            // 进入时静默测试一次连接，能连上就直接提示
-            trySilentConnect()
+        .accentColor(Theme.brand)
+        .environmentObject(store)
+        .onAppear { store.load() }
+        .fullScreenCover(item: $playRequest) { req in
+            VideoFeedView(
+                store: store,
+                videos: req.videos,
+                startIndex: req.index,
+                onClose: { playRequest = nil }
+            )
+            .ignoresSafeArea()
         }
     }
 
-    private func connectTapped() {
-        ServerConfig.host = host
-        ServerConfig.port = port
-        busy = true
-        status = ""
-        VideoAPI.fetchVideos { result in
-            DispatchQueue.main.async {
-                busy = false
-                switch result {
-                case .success(let list):
-                    if list.isEmpty {
-                        status = "连接成功，但服务器里没有视频（请先添加扫描文件夹）"
-                    } else {
-                        status = "已连接，共 \(list.count) 个视频"
-                        videos = list
-                        showFeed = true
-                    }
-                case .failure(let err):
-                    status = "连接失败：\(err.localizedDescription)"
-                }
-            }
-        }
-    }
-
-    private func trySilentConnect() {
-        VideoAPI.fetchVideos { result in
-            DispatchQueue.main.async {
-                if case .success(let list) = result, !list.isEmpty {
-                    status = "已就绪，共 \(list.count) 个视频，点按钮开始播放"
-                }
-            }
-        }
+    /// 统一播放入口：在给定列表里定位起点，然后全屏进入竖屏滑动播放
+    private func play(_ video: Video, in list: [Video]) {
+        let idx = list.firstIndex(where: { $0.id == video.id }) ?? 0
+        playRequest = PlayRequest(videos: list, index: idx)
     }
 }

@@ -7,37 +7,77 @@ final class VideoCell: UICollectionViewCell {
 
     private var player: AVPlayer?
     private var playerLayer: AVPlayerLayer?
+    private var endObserver: NSObjectProtocol?
+
     private var titleLabel: UILabel!
     private var countLabel: UILabel!
-    private var endObserver: NSObjectProtocol?
+    private var metaLabel: UILabel!
+    private var hintLabel: UILabel!
+    private let shadeView = UIView()
+    private let shadeLayer = CAGradientLayer()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         contentView.backgroundColor = .black
 
+        // 底部压暗渐变（在播放器图层之上、文字之下）
+        shadeView.isUserInteractionEnabled = false
+        shadeLayer.colors = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.72).cgColor]
+        shadeLayer.startPoint = CGPoint(x: 0.5, y: 0)
+        shadeLayer.endPoint = CGPoint(x: 0.5, y: 1)
+        shadeView.layer.addSublayer(shadeLayer)
+        contentView.addSubview(shadeView)
+
         titleLabel = UILabel()
         titleLabel.textColor = .white
-        titleLabel.font = .systemFont(ofSize: 15, weight: .semibold)
+        titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
         titleLabel.numberOfLines = 2
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(titleLabel)
 
+        metaLabel = UILabel()
+        metaLabel.textColor = UIColor.white.withAlphaComponent(0.78)
+        metaLabel.font = .systemFont(ofSize: 12)
+        metaLabel.numberOfLines = 1
+        metaLabel.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(metaLabel)
+
         countLabel = UILabel()
-        countLabel.textColor = UIColor.white.withAlphaComponent(0.75)
-        countLabel.font = .systemFont(ofSize: 12)
+        countLabel.textColor = UIColor.white.withAlphaComponent(0.85)
+        countLabel.font = .systemFont(ofSize: 12, weight: .medium)
         countLabel.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(countLabel)
 
+        hintLabel = UILabel()
+        hintLabel.text = "轻点画面 播放 / 暂停 · 上下滑动切换"
+        hintLabel.textColor = UIColor.white.withAlphaComponent(0.85)
+        hintLabel.font = .systemFont(ofSize: 11)
+        hintLabel.textAlignment = .center
+        hintLabel.backgroundColor = UIColor.black.withAlphaComponent(0.30)
+        hintLabel.layer.cornerRadius = 12
+        hintLabel.clipsToBounds = true
+        hintLabel.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(hintLabel)
+
         NSLayoutConstraint.activate([
             countLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            countLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
-            countLabel.bottomAnchor.constraint(equalTo: titleLabel.topAnchor, constant: -4),
+            countLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -90),
+            countLabel.bottomAnchor.constraint(equalTo: titleLabel.topAnchor, constant: -10),
+
             titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            titleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -16),
-            titleLabel.bottomAnchor.constraint(equalTo: contentView.safeAreaLayoutGuide.bottomAnchor, constant: -24)
+            titleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -90),
+            titleLabel.bottomAnchor.constraint(equalTo: metaLabel.topAnchor, constant: -5),
+
+            metaLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            metaLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -90),
+            metaLabel.bottomAnchor.constraint(equalTo: contentView.safeAreaLayoutGuide.bottomAnchor, constant: -26),
+
+            hintLabel.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
+            hintLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            hintLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 260),
+            hintLabel.heightAnchor.constraint(equalToConstant: 24)
         ])
 
-        // 点击视频区域：播放 / 暂停切换
         let tap = UITapGestureRecognizer(target: self, action: #selector(togglePlay))
         tap.delegate = self
         contentView.addGestureRecognizer(tap)
@@ -45,22 +85,29 @@ final class VideoCell: UICollectionViewCell {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    /// 用视频数据配置 cell。index/total 用于显示"第 X / 共 Y 个"
     func configure(with video: Video, index: Int, total: Int) {
         titleLabel.text = video.title
-        countLabel.text = "\(index + 1) / \(total)"
+        countLabel.text = "第 \(index + 1) / \(total) 个"
+        var parts = [video.groupName, video.sizeDisplay]
+        if let d = video.dateDisplay { parts.append(d) }
+        metaLabel.text = parts.joined(separator: "  ·  ")
+
+        hintLabel.alpha = 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self] in
+            UIView.animate(withDuration: 0.5) { self?.hintLabel.alpha = 0 }
+        }
 
         guard let url = URL(string: video.url) else { return }
         let player = AVPlayer(url: url)
         let layer = AVPlayerLayer(player: player)
         layer.videoGravity = .resizeAspectFill
         layer.frame = contentView.bounds
+        // 播放器图层放最底，shadeView 与文字在其上
         contentView.layer.insertSublayer(layer, at: 0)
 
         self.player = player
         self.playerLayer = layer
 
-        // 循环播放：播到结尾回到 0 再播
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
             object: player.currentItem,
@@ -74,26 +121,20 @@ final class VideoCell: UICollectionViewCell {
     override func layoutSubviews() {
         super.layoutSubviews()
         playerLayer?.frame = contentView.bounds
+        shadeView.frame = CGRect(x: 0, y: contentView.bounds.height * 0.55,
+                                 width: contentView.bounds.width,
+                                 height: contentView.bounds.height * 0.45)
+        shadeLayer.frame = shadeView.bounds
     }
 
-    func play() {
-        player?.play()
-    }
-
-    func pause() {
-        player?.pause()
-    }
+    func play() { player?.play() }
+    func pause() { player?.pause() }
 
     @objc private func togglePlay() {
         guard let player = player else { return }
-        if player.rate > 0 {
-            player.pause()
-        } else {
-            player.play()
-        }
+        if player.rate > 0 { player.pause() } else { player.play() }
     }
 
-    /// cell 被复用/移出屏幕时清理播放器，避免几千个 AVPlayer 同时存在
     override func prepareForReuse() {
         super.prepareForReuse()
         player?.pause()
@@ -105,7 +146,9 @@ final class VideoCell: UICollectionViewCell {
         playerLayer = nil
         player = nil
         titleLabel.text = nil
+        metaLabel.text = nil
         countLabel.text = nil
+        hintLabel.alpha = 0
     }
 
     deinit {
@@ -115,7 +158,6 @@ final class VideoCell: UICollectionViewCell {
     }
 }
 
-// 让点击手势不与 UICollectionView 的滑动冲突
 extension VideoCell: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
         true

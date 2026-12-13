@@ -16,6 +16,11 @@ jobs:
       - name: 安装 XcodeGen
         run: brew install xcodegen
 
+      # 构建号自动递增：GitHub 运行号在编译时注入 CURRENT_PROJECT_VERSION，
+      # Info.plist / project.yml 里用 $(CURRENT_PROJECT_VERSION) 引用，Xcode 自动展开，无需改文件
+      - name: 显示本次构建号
+        run: echo "本次构建号（CFBundleVersion）= ${{ github.run_number }}"
+
       - name: 选择 Xcode 并生成工程
         run: |
           sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
@@ -34,6 +39,7 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             PROVISIONING_PROFILE_SPECIFIER="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             clean build
 
       - name: 打包成 IPA（巨魔可装的无签名包）
