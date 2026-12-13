@@ -7,24 +7,22 @@ final class VideoFeedViewController: UIViewController, UICollectionViewDataSourc
     private let store: LibraryStore
     private var videos: [Video]
     private var startIndex: Int
-    private let onOpenLibrary: () -> Void
     private let onIndexChange: (Int) -> Void
 
     private var collectionView: UICollectionView!
     private var currentIndex = 0
     private var didApplyStart = false
     private var userPaused = false
+    private var boosting = false
 
-    private let counterLabel = UILabel()
     private let favButton = UIButton(type: .custom)
     private let playButton = UIButton(type: .custom)
 
     init(store: LibraryStore, videos: [Video], startIndex: Int,
-         onOpenLibrary: @escaping () -> Void, onIndexChange: @escaping (Int) -> Void) {
+         onIndexChange: @escaping (Int) -> Void) {
         self.store = store
         self.videos = videos
         self.startIndex = startIndex
-        self.onOpenLibrary = onOpenLibrary
         self.onIndexChange = onIndexChange
         super.init(nibName: nil, bundle: nil)
     }
@@ -54,6 +52,12 @@ final class VideoFeedViewController: UIViewController, UICollectionViewDataSourc
         view.addSubview(collectionView)
 
         buildOverlay()
+
+        let lp = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
+        lp.minimumPressDuration = 0.35
+        lp.allowableMovement = 40
+        lp.cancelsTouchesInView = false
+        collectionView.addGestureRecognizer(lp)
     }
 
     // MARK: - 由 SwiftUI 同步播放序列与起点
@@ -106,33 +110,18 @@ final class VideoFeedViewController: UIViewController, UICollectionViewDataSourc
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        endBoost()
         collectionView?.visibleCells.forEach { ($0 as? VideoCell)?.pause() }
     }
 
     // MARK: - 悬浮控件
 
     private func buildOverlay() {
-        counterLabel.textColor = .white
-        counterLabel.font = .systemFont(ofSize: 12.5, weight: .semibold)
-        counterLabel.textAlignment = .center
-        counterLabel.backgroundColor = UIColor.black.withAlphaComponent(0.32)
-        counterLabel.layer.cornerRadius = 14
-        counterLabel.clipsToBounds = true
-        counterLabel.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(counterLabel)
-        NSLayoutConstraint.activate([
-            counterLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
-            counterLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            counterLabel.widthAnchor.constraint(equalToConstant: 140),
-            counterLabel.heightAnchor.constraint(equalToConstant: 28)
-        ])
-
         let stack = UIStackView(arrangedSubviews: [
-            makeAction(button: playButton, icon: "pause.fill", title: "暂停", selector: #selector(playTapped), filled: true),
-            makeAction(button: favButton, icon: "heart", title: "收藏", selector: #selector(favTapped), filled: false),
-            makeAction(button: UIButton(type: .custom), icon: "chevron.up", title: "上一个", selector: #selector(prevTapped), filled: false),
-            makeAction(button: UIButton(type: .custom), icon: "chevron.down", title: "下一个", selector: #selector(nextTapped), filled: false),
-            makeAction(button: UIButton(type: .custom), icon: "square.grid.2x2", title: "视频库", selector: #selector(libraryTapped), filled: false)
+            makeAction(button: playButton, icon: "pause.fill", title: "暂停", selector: #selector(playTapped)),
+            makeAction(button: favButton, icon: "heart", title: "收藏", selector: #selector(favTapped)),
+            makeAction(button: UIButton(type: .custom), icon: "chevron.up", title: "上一个", selector: #selector(prevTapped)),
+            makeAction(button: UIButton(type: .custom), icon: "chevron.down", title: "下一个", selector: #selector(nextTapped))
         ])
         stack.axis = .vertical
         stack.alignment = .center
@@ -145,7 +134,7 @@ final class VideoFeedViewController: UIViewController, UICollectionViewDataSourc
         ])
     }
 
-    private func makeAction(button: UIButton, icon: String, title: String, selector: Selector, filled: Bool) -> UIView {
+    private func makeAction(button: UIButton, icon: String, title: String, selector: Selector) -> UIView {
         let config = UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
         button.setImage(UIImage(systemName: icon, withConfiguration: config), for: .normal)
         button.tintColor = .white
@@ -174,7 +163,31 @@ final class VideoFeedViewController: UIViewController, UICollectionViewDataSourc
 
     @objc private func playTapped() { togglePlay() }
 
+    @objc private func handleLongPress(_ g: UILongPressGestureRecognizer) {
+        switch g.state {
+        case .began:
+            if !userPaused {
+                boosting = true
+                currentCell()?.setSpeed(2.0)
+            }
+        case .ended, .cancelled, .failed:
+            if boosting {
+                boosting = false
+                currentCell()?.setSpeed(1.0)
+            }
+        default:
+            break
+        }
+    }
+
+    private func endBoost() {
+        guard boosting else { return }
+        boosting = false
+        currentCell()?.setSpeed(1.0)
+    }
+
     private func togglePlay() {
+        endBoost()
         userPaused.toggle()
         let cell = currentCell()
         if userPaused { cell?.pause() } else { cell?.play() }
@@ -195,10 +208,6 @@ final class VideoFeedViewController: UIViewController, UICollectionViewDataSourc
 
     @objc private func prevTapped() { scrollToIndex(currentIndex - 1, animated: true) }
     @objc private func nextTapped() { scrollToIndex(currentIndex + 1, animated: true) }
-    @objc private func libraryTapped() {
-        collectionView?.visibleCells.forEach { ($0 as? VideoCell)?.pause() }
-        onOpenLibrary()
-    }
 
     private func clamp(_ idx: Int) -> Int {
         max(0, min(idx, max(videos.count - 1, 0)))
@@ -208,6 +217,7 @@ final class VideoFeedViewController: UIViewController, UICollectionViewDataSourc
         guard !videos.isEmpty else { return }
         let clamped = clamp(idx)
         if clamped == currentIndex { return }
+        endBoost()
         currentIndex = clamped
         userPaused = false
         collectionView.visibleCells.forEach { ($0 as? VideoCell)?.pause() }
@@ -230,7 +240,6 @@ final class VideoFeedViewController: UIViewController, UICollectionViewDataSourc
     }
 
     private func updateUI() {
-        counterLabel.text = videos.isEmpty ? "0 / 0" : "\(currentIndex + 1) / \(videos.count)"
         guard videos.indices.contains(currentIndex) else { return }
         let video = videos[currentIndex]
         let fav = store.isFavorite(video.id)
@@ -272,6 +281,7 @@ final class VideoFeedViewController: UIViewController, UICollectionViewDataSourc
         let page = Int(round(scrollView.contentOffset.y / max(scrollView.bounds.height, 1)))
         let next = clamp(page)
         if next != currentIndex {
+            endBoost()
             currentIndex = next
             userPaused = false
         }

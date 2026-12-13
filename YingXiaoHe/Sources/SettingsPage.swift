@@ -1,11 +1,24 @@
 import SwiftUI
 
-/// 设置：深色分组卡片（服务器 / 视频库 / 偏好 / 数据管理 / 关于）
+/// 设置：二级菜单。一级列出各项，进入后显示该分组的具体设置。
 struct SettingsPage: View {
     @EnvironmentObject var store: LibraryStore
-    let openLibrary: () -> Void
+
+    private enum Section: Int { case server, library, preference, data, about }
+
+    @State private var section: Section? = nil
 
     var body: some View {
+        if let s = section {
+            detail(s)
+        } else {
+            menu
+        }
+    }
+
+    // MARK: - 一级菜单
+
+    private var menu: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text("设置")
@@ -15,25 +28,106 @@ struct SettingsPage: View {
                     .padding(.top, 10)
 
                 brandCard
-                serverCard
-                libraryCard
-                preferenceCard
-                dataCard
-                aboutCard
+
+                VStack(spacing: 0) {
+                    menuRow(icon: "server.rack", color: Theme.brand, title: "服务器",
+                           trailing: AnyView(Text(shortStatus).font(.system(size: 13)).foregroundColor(Theme.secondaryText)),
+                           action: { section = .server })
+                    separator(inset: 52)
+                    menuRow(icon: "play.rectangle", color: Theme.brand, title: "视频库",
+                           trailing: AnyView(Text("\(store.allVideos.count) 个").font(.system(size: 13)).foregroundColor(Theme.secondaryText)),
+                           action: { section = .library })
+                    separator(inset: 52)
+                    menuRow(icon: "slider.horizontal.3", color: Theme.brand, title: "偏好",
+                           trailing: AnyView(Text(store.sortMode.title).font(.system(size: 13)).foregroundColor(Theme.secondaryText)),
+                           action: { section = .preference })
+                    separator(inset: 52)
+                    menuRow(icon: "trash", color: Theme.text, title: "数据管理",
+                           trailing: AnyView(EmptyView()),
+                           action: { section = .data })
+                    separator(inset: 52)
+                    menuRow(icon: "info.circle", color: Theme.text, title: "关于",
+                           trailing: AnyView(Text("v1.0").font(.system(size: 13)).foregroundColor(Theme.secondaryText)),
+                           action: { section = .about })
+                }
+                .cardStyle()
+                .padding(.horizontal, 14)
             }
             .padding(.bottom, 24)
         }
         .background(Theme.bg2)
     }
 
-    // MARK: - 通用件
-
-    private func groupHeader(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundColor(Theme.secondaryText)
-            .padding(.leading, 22)
+    private func menuRow(icon: String, color: Color, title: String, trailing: AnyView, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Theme.brand.opacity(0.16))
+                        .frame(width: 30, height: 30)
+                    Image(systemName: icon).font(.system(size: 14, weight: .semibold)).foregroundColor(color)
+                }
+                Text(title).font(.system(size: 15)).foregroundColor(Theme.text)
+                Spacer()
+                trailing
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.secondaryText)
+            }
+            .padding(.horizontal, 16).frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlainButtonStyle())
     }
+
+    // MARK: - 二级详情
+
+    private func detail(_ s: Section) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Button(action: { section = nil }) {
+                    HStack(spacing: 3) {
+                        Image(systemName: "chevron.left").font(.system(size: 15, weight: .semibold))
+                        Text("设置").font(.system(size: 15))
+                    }
+                    .foregroundColor(Theme.brand)
+                }
+                .buttonStyle(PlainButtonStyle())
+                .padding(.horizontal, 16)
+                .padding(.top, 12)
+
+                Text(title(of: s))
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundColor(Theme.text)
+                    .padding(.horizontal, 20)
+
+                sectionContent(s)
+            }
+            .padding(.bottom, 24)
+        }
+        .background(Theme.bg2)
+    }
+
+    private func title(of s: Section) -> String {
+        switch s {
+        case .server: return "服务器"
+        case .library: return "视频库"
+        case .preference: return "偏好"
+        case .data: return "数据管理"
+        case .about: return "关于"
+        }
+    }
+
+    @ViewBuilder
+    private func sectionContent(_ s: Section) -> some View {
+        switch s {
+        case .server: serverRows
+        case .library: libraryRows
+        case .preference: preferenceRows
+        case .data: dataRows
+        case .about: aboutRows
+        }
+    }
+
+    // MARK: - 通用件
 
     private func separator(inset: CGFloat = 16) -> some View {
         Rectangle().fill(Theme.line).frame(height: 0.5).padding(.leading, inset)
@@ -63,6 +157,12 @@ struct SettingsPage: View {
         .buttonStyle(PlainButtonStyle())
     }
 
+    private func wrap(_ rows: AnyView) -> some View {
+        rows
+            .cardStyle()
+            .padding(.horizontal, 14)
+    }
+
     // MARK: - 品牌
 
     private var brandCard: some View {
@@ -87,11 +187,10 @@ struct SettingsPage: View {
         .padding(.horizontal, 14)
     }
 
-    // MARK: - 服务器
+    // MARK: - 服务器（二级）
 
-    private var serverCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            groupHeader("服务器")
+    private var serverRows: some View {
+        wrap(AnyView(
             VStack(spacing: 0) {
                 HStack {
                     Text("地址").font(.system(size: 14)).foregroundColor(Theme.text)
@@ -137,16 +236,13 @@ struct SettingsPage: View {
                     store.load(force: true)
                 }
             }
-            .cardStyle()
-            .padding(.horizontal, 14)
-        }
+        ))
     }
 
-    // MARK: - 视频库
+    // MARK: - 视频库（二级）
 
-    private var libraryCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            groupHeader("视频库")
+    private var libraryRows: some View {
+        wrap(AnyView(
             VStack(spacing: 0) {
                 infoRow("视频总数", "\(store.allVideos.count)")
                 separator(); infoRow("文件夹", "\(store.groups.count)")
@@ -158,19 +254,15 @@ struct SettingsPage: View {
                 separator()
                 actionRow(title: "刷新视频库", icon: "arrow.clockwise", color: Theme.brand) {
                     store.load(force: true)
-                    openLibrary()
                 }
             }
-            .cardStyle()
-            .padding(.horizontal, 14)
-        }
+        ))
     }
 
-    // MARK: - 偏好
+    // MARK: - 偏好（二级）
 
-    private var preferenceCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            groupHeader("偏好")
+    private var preferenceRows: some View {
+        wrap(AnyView(
             VStack(spacing: 0) {
                 HStack {
                     Text("默认排序").font(.system(size: 14)).foregroundColor(Theme.text)
@@ -196,20 +288,17 @@ struct SettingsPage: View {
                 HStack {
                     Text("播放方式").font(.system(size: 14)).foregroundColor(Theme.text)
                     Spacer()
-                    Text("竖屏上下滑动").font(.system(size: 13)).foregroundColor(Theme.secondaryText)
+                    Text("竖屏上下滑动 · 长按 2×").font(.system(size: 13)).foregroundColor(Theme.secondaryText)
                 }
                 .padding(.horizontal, 16).frame(minHeight: 48)
             }
-            .cardStyle()
-            .padding(.horizontal, 14)
-        }
+        ))
     }
 
-    // MARK: - 数据管理
+    // MARK: - 数据管理（二级）
 
-    private var dataCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            groupHeader("数据管理")
+    private var dataRows: some View {
+        wrap(AnyView(
             VStack(spacing: 0) {
                 actionRow(title: "清空观看历史", icon: "clock", color: Theme.text) {
                     store.clearHistory()
@@ -219,25 +308,21 @@ struct SettingsPage: View {
                     store.clearFavorites()
                 }
             }
-            .cardStyle()
-            .padding(.horizontal, 14)
-        }
+        ))
     }
 
-    // MARK: - 关于
+    // MARK: - 关于（二级）
 
-    private var aboutCard: some View {
+    private var aboutRows: some View {
         VStack(alignment: .leading, spacing: 8) {
-            groupHeader("关于")
-            VStack(spacing: 0) {
-                infoRow("安装方式", "TrollStore（无签名 IPA）")
-                separator(); infoRow("支持系统", "iOS 14.0 – 17.0")
-                separator(); infoRow("连接方式", "局域网服务器直连")
-                separator(); infoRow("视频数量上限", "无（分页加载）")
-            }
-            .cardStyle()
-            .padding(.horizontal, 14)
-
+            wrap(AnyView(
+                VStack(spacing: 0) {
+                    infoRow("安装方式", "TrollStore（无签名 IPA）")
+                    separator(); infoRow("支持系统", "iOS 14.0 – 17.0")
+                    separator(); infoRow("连接方式", "局域网服务器直连")
+                    separator(); infoRow("视频数量上限", "无（分页加载）")
+                }
+            ))
             Text("手机需与视频服务器处于同一 WiFi。若无法连接，请检查服务端程序是否运行、Windows 防火墙是否放行 8080 端口。")
                 .font(.system(size: 11))
                 .foregroundColor(Theme.secondaryText)
@@ -247,6 +332,13 @@ struct SettingsPage: View {
     }
 
     // MARK: - 状态
+
+    private var shortStatus: String {
+        if store.isLoading { return "连接中" }
+        if store.errorMessage != nil { return "未连接" }
+        if store.lastUpdated != nil { return "已连接" }
+        return "未连接"
+    }
 
     @ViewBuilder
     private var statusIcon: some View {

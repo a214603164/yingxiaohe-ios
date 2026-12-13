@@ -5,8 +5,6 @@ struct VideoFeedView: UIViewControllerRepresentable {
     let store: LibraryStore
     let videos: [Video]
     let startIndex: Int
-    /// 返回视频库（切 Tab）
-    let onOpenLibrary: () -> Void
     /// 竖滑切换后回写当前下标
     let onIndexChange: (Int) -> Void
 
@@ -15,7 +13,6 @@ struct VideoFeedView: UIViewControllerRepresentable {
             store: store,
             videos: videos,
             startIndex: startIndex,
-            onOpenLibrary: onOpenLibrary,
             onIndexChange: onIndexChange
         )
     }

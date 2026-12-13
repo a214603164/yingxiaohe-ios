@@ -9,6 +9,7 @@ enum AppTab: Int {
 struct ContentView: View {
     @StateObject private var store = LibraryStore()
     @State private var tab: AppTab = .player
+    @State private var showUpload = false
 
     var body: some View {
         ZStack {
@@ -16,12 +17,15 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                BottomBar(tab: tab, onTab: switchTab, onCenter: refresh)
+                BottomBar(tab: tab, onTab: switchTab, onCenter: openUpload)
             }
         }
         .environmentObject(store)
         .preferredColorScheme(.dark)
         .onAppear { store.load() }
+        .sheet(isPresented: $showUpload) {
+            UploadFlowView(store: store, onDone: { showUpload = false })
+        }
     }
 
     @ViewBuilder
@@ -32,7 +36,6 @@ struct ContentView: View {
                 store: store,
                 videos: store.playerVideos.isEmpty ? store.filtered : store.playerVideos,
                 startIndex: min(store.playerIndex, max((store.playerVideos.isEmpty ? store.filtered.count : store.playerVideos.count) - 1, 0)),
-                onOpenLibrary: { switchTab(.library) },
                 onIndexChange: { store.setPlayerIndex($0) }
             )
         case .library:
@@ -43,7 +46,7 @@ struct ContentView: View {
                 switchTab(.library)
             })
         case .settings:
-            SettingsPage(openLibrary: { switchTab(.library) })
+            SettingsPage()
         }
     }
 
@@ -55,8 +58,8 @@ struct ContentView: View {
         tab = .player
     }
 
-    private func refresh() {
-        store.load(force: true)
+    private func openUpload() {
+        showUpload = true
     }
 }
 
@@ -106,8 +109,8 @@ private struct BottomBar: View {
                     .fill(Theme.brandGradient)
                     .frame(width: 46, height: 34)
                     .shadow(color: Theme.brand.opacity(0.45), radius: 6, x: 0, y: 2)
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 17, weight: .bold))
+                Image(systemName: "plus")
+                    .font(.system(size: 22, weight: .bold))
                     .foregroundColor(.white)
             }
         }

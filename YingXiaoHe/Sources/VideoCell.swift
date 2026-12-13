@@ -2,6 +2,7 @@ import UIKit
 import AVFoundation
 
 /// 单个视频 cell：持有一个 AVPlayer，滑走时暂停并释放，滑到时播放
+/// 底部信息只显示标题
 final class VideoCell: UICollectionViewCell {
     static let reuseId = "VideoCell"
 
@@ -13,9 +14,8 @@ final class VideoCell: UICollectionViewCell {
     var onToggle: (() -> Void)?
 
     private var titleLabel: UILabel!
-    private var countLabel: UILabel!
-    private var metaLabel: UILabel!
     private var hintLabel: UILabel!
+    private var speedBadge: UILabel!
     private let shadeView = UIView()
     private let shadeLayer = CAGradientLayer()
 
@@ -38,21 +38,8 @@ final class VideoCell: UICollectionViewCell {
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(titleLabel)
 
-        metaLabel = UILabel()
-        metaLabel.textColor = UIColor.white.withAlphaComponent(0.78)
-        metaLabel.font = .systemFont(ofSize: 12)
-        metaLabel.numberOfLines = 1
-        metaLabel.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(metaLabel)
-
-        countLabel = UILabel()
-        countLabel.textColor = UIColor.white.withAlphaComponent(0.85)
-        countLabel.font = .systemFont(ofSize: 12, weight: .medium)
-        countLabel.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(countLabel)
-
         hintLabel = UILabel()
-        hintLabel.text = "轻点画面 播放 / 暂停 · 上下滑动切换"
+        hintLabel.text = "轻点暂停 · 长按 2× · 上下滑切换"
         hintLabel.textColor = UIColor.white.withAlphaComponent(0.85)
         hintLabel.font = .systemFont(ofSize: 11)
         hintLabel.textAlignment = .center
@@ -62,23 +49,35 @@ final class VideoCell: UICollectionViewCell {
         hintLabel.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(hintLabel)
 
-        NSLayoutConstraint.activate([
-            countLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            countLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -90),
-            countLabel.bottomAnchor.constraint(equalTo: titleLabel.topAnchor, constant: -10),
+        speedBadge = UILabel()
+        speedBadge.text = "2×"
+        speedBadge.textColor = .white
+        speedBadge.font = .systemFont(ofSize: 13, weight: .bold)
+        speedBadge.textAlignment = .center
+        speedBadge.backgroundColor = UIColor(red: 1.0, green: 0.286, blue: 0.024, alpha: 0.88)
+        speedBadge.layer.cornerRadius = 14
+        speedBadge.clipsToBounds = true
+        speedBadge.isHidden = true
+        speedBadge.alpha = 0
+        speedBadge.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(speedBadge)
 
+        NSLayoutConstraint.activate([
             titleLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
             titleLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -90),
-            titleLabel.bottomAnchor.constraint(equalTo: metaLabel.topAnchor, constant: -5),
-
-            metaLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            metaLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -90),
-            metaLabel.bottomAnchor.constraint(equalTo: contentView.safeAreaLayoutGuide.bottomAnchor, constant: -26),
+            titleLabel.bottomAnchor.constraint(equalTo: contentView.safeAreaLayoutGuide.bottomAnchor, constant: -26),
 
             hintLabel.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
             hintLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             hintLabel.widthAnchor.constraint(lessThanOrEqualToConstant: 260),
             hintLabel.heightAnchor.constraint(equalToConstant: 24)
+        ])
+
+        NSLayoutConstraint.activate([
+            speedBadge.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
+            speedBadge.topAnchor.constraint(equalTo: contentView.safeAreaLayoutGuide.topAnchor, constant: 44),
+            speedBadge.widthAnchor.constraint(equalToConstant: 46),
+            speedBadge.heightAnchor.constraint(equalToConstant: 26)
         ])
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(togglePlay))
@@ -90,11 +89,6 @@ final class VideoCell: UICollectionViewCell {
 
     func configure(with video: Video, index: Int, total: Int) {
         titleLabel.text = video.title
-        let host = ServerConfig.baseURL.replacingOccurrences(of: "http://", with: "")
-        countLabel.text = "来自 \(host) · 服务器直连"
-        var parts = [video.groupName, video.sizeDisplay]
-        if let d = video.dateDisplay { parts.append(d) }
-        metaLabel.text = parts.joined(separator: "  ·  ")
 
         hintLabel.alpha = 1
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self] in
@@ -134,6 +128,14 @@ final class VideoCell: UICollectionViewCell {
     func play() { player?.play() }
     func pause() { player?.pause() }
 
+    /// 长按倍速：仅当正在播放时把 rate 设为 s（1.0 或 2.0），并联动顶部徽标
+    func setSpeed(_ s: Float) {
+        if let p = player, p.rate > 0 { p.rate = s }
+        let boosting = s > 1.0
+        speedBadge.isHidden = !boosting
+        UIView.animate(withDuration: 0.18) { self.speedBadge.alpha = boosting ? 1 : 0 }
+    }
+
     @objc private func togglePlay() {
         onToggle?()
     }
@@ -149,9 +151,9 @@ final class VideoCell: UICollectionViewCell {
         playerLayer = nil
         player = nil
         titleLabel.text = nil
-        metaLabel.text = nil
-        countLabel.text = nil
         hintLabel.alpha = 0
+        speedBadge.isHidden = true
+        speedBadge.alpha = 0
     }
 
     deinit {
