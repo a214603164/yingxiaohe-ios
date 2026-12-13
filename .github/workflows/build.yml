@@ -1,0 +1,60 @@
+name: Build TrollStore IPA
+
+# 手动触发；也支持 push 到 main/master 时自动编译
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - name: Checkout 源码
+        uses: actions/checkout@v4
+
+      - name: 安装 XcodeGen
+        run: brew install xcodegen
+
+      - name: 选择 Xcode 并生成工程
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+          xcodegen generate --spec project.yml
+
+      - name: 编译无签名 App
+        run: |
+          xcodebuild \
+            -project YingXiaoHe.xcodeproj \
+            -scheme YingXiaoHe \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            PROVISIONING_PROFILE_SPECIFIER="" \
+            clean build
+
+      - name: 打包成 IPA（巨魔可装的无签名包）
+        run: |
+          APP="build/Build/Products/Release-iphoneos/YingXiaoHe.app"
+          if [ ! -d "$APP" ]; then
+            echo "编译产物不存在："
+            find build -name "*.app" -maxdepth 6
+            exit 1
+          fi
+          # 移除签名目录，保留纯无签名包 —— TrollStore 需要这个
+          rm -rf "$APP/_CodeSignature"
+          rm -f "$APP/embedded.mobileprovision"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry YingXiaoHe-TrollStore.ipa Payload
+          ls -lh YingXiaoHe-TrollStore.ipa
+
+      - name: 上传 IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: YingXiaoHe-TrollStore-IPA
+          path: YingXiaoHe-TrollStore.ipa
+          if-no-files-found: error
