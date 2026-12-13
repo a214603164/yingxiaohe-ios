@@ -9,6 +9,9 @@ final class VideoCell: UICollectionViewCell {
     private var playerLayer: AVPlayerLayer?
     private var endObserver: NSObjectProtocol?
 
+    /// 点击画面时的回调，交给控制器统一管理播放 / 暂停态与图标
+    var onToggle: (() -> Void)?
+
     private var titleLabel: UILabel!
     private var countLabel: UILabel!
     private var metaLabel: UILabel!
@@ -87,7 +90,8 @@ final class VideoCell: UICollectionViewCell {
 
     func configure(with video: Video, index: Int, total: Int) {
         titleLabel.text = video.title
-        countLabel.text = "第 \(index + 1) / \(total) 个"
+        let host = ServerConfig.baseURL.replacingOccurrences(of: "http://", with: "")
+        countLabel.text = "来自 \(host) · 服务器直连"
         var parts = [video.groupName, video.sizeDisplay]
         if let d = video.dateDisplay { parts.append(d) }
         metaLabel.text = parts.joined(separator: "  ·  ")
@@ -131,8 +135,7 @@ final class VideoCell: UICollectionViewCell {
     func pause() { player?.pause() }
 
     @objc private func togglePlay() {
-        guard let player = player else { return }
-        if player.rate > 0 { player.pause() } else { player.play() }
+        onToggle?()
     }
 
     override func prepareForReuse() {

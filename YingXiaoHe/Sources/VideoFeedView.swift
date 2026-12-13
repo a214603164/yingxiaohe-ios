@@ -1,16 +1,26 @@
 import SwiftUI
 
-/// SwiftUI 与 UIKit 播放页的桥接：把数据中心、播放列表、起始下标传进播放控制器
+/// SwiftUI 与 UIKit 竖滑播放器的桥接：作为「播放器」Tab 常驻嵌入
 struct VideoFeedView: UIViewControllerRepresentable {
     let store: LibraryStore
     let videos: [Video]
     let startIndex: Int
-    /// 由 SwiftUI 传入：关闭时把 fullScreenCover 的 item 置空，避免状态残留
-    let onClose: () -> Void
+    /// 返回视频库（切 Tab）
+    let onOpenLibrary: () -> Void
+    /// 竖滑切换后回写当前下标
+    let onIndexChange: (Int) -> Void
 
     func makeUIViewController(context: Context) -> VideoFeedViewController {
-        VideoFeedViewController(store: store, videos: videos, startIndex: startIndex, onClose: onClose)
+        VideoFeedViewController(
+            store: store,
+            videos: videos,
+            startIndex: startIndex,
+            onOpenLibrary: onOpenLibrary,
+            onIndexChange: onIndexChange
+        )
     }
 
-    func updateUIViewController(_ uiViewController: VideoFeedViewController, context: Context) {}
+    func updateUIViewController(_ controller: VideoFeedViewController, context: Context) {
+        controller.apply(videos: videos, startIndex: startIndex)
+    }
 }

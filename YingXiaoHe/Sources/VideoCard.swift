@@ -27,10 +27,6 @@ struct CoverView: View {
                     .fill(Color.white.opacity(0.10))
                     .frame(width: geo.size.width * 0.8, height: geo.size.width * 0.8)
                     .offset(x: geo.size.width * 0.46, y: -geo.size.height * 0.38)
-                Circle()
-                    .stroke(Color.white.opacity(0.20), lineWidth: 1)
-                    .frame(width: geo.size.width * 0.52, height: geo.size.width * 0.52)
-                    .offset(x: -geo.size.width * 0.24, y: geo.size.height * 0.20)
 
                 // 3. 真实画面 / 占位
                 if let img = image {
@@ -42,8 +38,8 @@ struct CoverView: View {
                         .transition(.opacity)
                 } else {
                     VStack(spacing: 6) {
-                        Image(systemName: "play.rectangle.fill")
-                            .font(.system(size: 30, weight: .semibold))
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 26, weight: .semibold))
                         Text(video.extDisplay)
                             .font(.system(size: 10, weight: .bold))
                             .tracking(1.2)
@@ -55,10 +51,10 @@ struct CoverView: View {
                 VStack {
                     Spacer(minLength: 0)
                     LinearGradient(
-                        gradient: Gradient(colors: [Color.clear, Color.black.opacity(0.55)]),
+                        gradient: Gradient(colors: [Color.clear, Color.black.opacity(0.6)]),
                         startPoint: .top, endPoint: .bottom
                     )
-                    .frame(height: geo.size.height * 0.45)
+                    .frame(height: geo.size.height * 0.42)
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
                 .allowsHitTesting(false)
@@ -82,7 +78,7 @@ struct CoverView: View {
                 .allowsHitTesting(false)
             }
         }
-        .aspectRatio(4.0 / 3.0, contentMode: .fill)
+        .aspectRatio(3.0 / 4.0, contentMode: .fill)
         .clipped()
         .id(video.id)
         .onAppear { load() }
@@ -106,7 +102,7 @@ struct VideoCard: View {
     let onPlay: (Video) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 7) {
             ZStack(alignment: .topTrailing) {
                 CoverView(video: video)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -119,7 +115,7 @@ struct VideoCard: View {
                     }
                     .foregroundColor(.white)
                     .padding(.horizontal, 6).padding(.vertical, 3)
-                    .background(Capsule().fill(Color.black.opacity(0.45)))
+                    .background(Capsule().fill(Color.black.opacity(0.5)))
                     .padding(7)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
@@ -128,9 +124,9 @@ struct VideoCard: View {
                 Button(action: { store.toggleFavorite(video.id) }) {
                     Image(systemName: store.isFavorite(video.id) ? "heart.fill" : "heart")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(store.isFavorite(video.id) ? .pink : .white)
+                        .foregroundColor(store.isFavorite(video.id) ? Theme.brand : .white)
                         .frame(width: 26, height: 26)
-                        .background(Circle().fill(Color.black.opacity(0.42)))
+                        .background(Circle().fill(Color.black.opacity(0.45)))
                 }
                 .buttonStyle(PlainButtonStyle())
                 .padding(7)
@@ -138,7 +134,7 @@ struct VideoCard: View {
 
             Text(video.title)
                 .font(.system(size: 13, weight: .medium))
-                .foregroundColor(.primary)
+                .foregroundColor(Theme.text)
                 .lineLimit(2)
                 .frame(height: 34, alignment: .top)
 
@@ -198,12 +194,12 @@ struct EmptyStateView: View {
     var body: some View {
         VStack(spacing: 12) {
             ZStack {
-                Circle().fill(Theme.brand.opacity(0.10)).frame(width: 76, height: 76)
+                Circle().fill(Theme.brand.opacity(0.14)).frame(width: 76, height: 76)
                 Image(systemName: systemImage)
                     .font(.system(size: 32))
                     .foregroundColor(Theme.brand)
             }
-            Text(title).font(.headline)
+            Text(title).font(.headline).foregroundColor(Theme.text)
             Text(message)
                 .font(.subheadline)
                 .foregroundColor(Theme.secondaryText)
@@ -266,7 +262,7 @@ struct CapsuleFill: View {
             if selected {
                 Capsule().fill(Theme.brandGradient)
             } else {
-                Capsule().fill(Theme.card)
+                Capsule().fill(Theme.card2)
             }
         }
     }
@@ -280,7 +276,7 @@ struct SectionHeaderView: View {
     var body: some View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline)
+                Text(title).font(.headline).foregroundColor(Theme.text)
                 if let s = subtitle {
                     Text(s).font(.caption).foregroundColor(Theme.secondaryText)
                 }

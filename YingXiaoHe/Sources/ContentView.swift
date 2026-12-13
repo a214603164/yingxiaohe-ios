@@ -1,57 +1,117 @@
 import SwiftUI
 
-/// 一次播放请求：视频列表 + 起始下标
-struct PlayRequest: Identifiable {
-    let id = UUID()
-    let videos: [Video]
-    let index: Int
+/// 底部五个入口：播放器（首屏）/ 视频库 /（中间刷新）/ 列表 / 设置
+enum AppTab: Int {
+    case player = 0, library = 1, list = 2, settings = 3
 }
 
-/// 主容器：底部 TabBar（首页 / 分类 / 收藏 / 我的）+ 全局全屏播放页
+/// 主容器：自定义深色底栏 + 首屏全屏竖滑播放器，保留局域网视频服务器定位
 struct ContentView: View {
     @StateObject private var store = LibraryStore()
-    @State private var tab: TabItem = .home
-    @State private var playRequest: PlayRequest?
-
-    enum TabItem: Int {
-        case home = 0, category = 1, collection = 2, mine = 3
-    }
+    @State private var tab: AppTab = .player
 
     var body: some View {
-        TabView(selection: $tab) {
-            HomePage(play: play)
-                .tabItem { Label("首页", systemImage: "house.fill") }
-                .tag(TabItem.home)
-
-            CategoryPage(play: play)
-                .tabItem { Label("分类", systemImage: "square.grid.2x2.fill") }
-                .tag(TabItem.category)
-
-            CollectionPage(play: play)
-                .tabItem { Label("收藏", systemImage: "heart.fill") }
-                .tag(TabItem.collection)
-
-            MinePage()
-                .tabItem { Label("我的", systemImage: "person.crop.circle.fill") }
-                .tag(TabItem.mine)
+        ZStack {
+            Color.black.ignoresSafeArea()
+            VStack(spacing: 0) {
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                BottomBar(tab: tab, onTab: switchTab, onCenter: refresh)
+            }
         }
-        .accentColor(Theme.brand)
         .environmentObject(store)
+        .preferredColorScheme(.dark)
         .onAppear { store.load() }
-        .fullScreenCover(item: $playRequest) { req in
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch tab {
+        case .player:
             VideoFeedView(
                 store: store,
-                videos: req.videos,
-                startIndex: req.index,
-                onClose: { playRequest = nil }
+                videos: store.playerVideos.isEmpty ? store.filtered : store.playerVideos,
+                startIndex: min(store.playerIndex, max((store.playerVideos.isEmpty ? store.filtered.count : store.playerVideos.count) - 1, 0)),
+                onOpenLibrary: { switchTab(.library) },
+                onIndexChange: { store.setPlayerIndex($0) }
             )
-            .ignoresSafeArea()
+        case .library:
+            LibraryPage(play: play)
+        case .list:
+            ListPage(play: play, openGroup: { group in
+                store.selectedGroup = group
+                switchTab(.library)
+            })
+        case .settings:
+            SettingsPage(openLibrary: { switchTab(.library) })
         }
     }
 
-    /// 统一播放入口：在给定列表里定位起点，然后全屏进入竖屏滑动播放
-    private func play(_ video: Video, in list: [Video]) {
-        let idx = list.firstIndex(where: { $0.id == video.id }) ?? 0
-        playRequest = PlayRequest(videos: list, index: idx)
+    private func switchTab(_ t: AppTab) { tab = t }
+
+    /// 统一播放入口：设定播放器序列与起点，并切到播放器 Tab
+    private func play(_ video: Video, _ scope: [Video]) {
+        store.startPlayback(video, scope: scope)
+        tab = .player
+    }
+
+    private func refresh() {
+        store.load(force: true)
+    }
+}
+
+// MARK: - 自定义底部 Tab 栏
+
+private struct BottomBar: View {
+    let tab: AppTab
+    let onTab: (AppTab) -> Void
+    let onCenter: () -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            tabItem(.player, title: "播放器", icon: "play.fill")
+            tabItem(.library, title: "视频库", icon: "magnifyingglass")
+            centerButton
+            tabItem(.list, title: "列表", icon: "list.bullet")
+            tabItem(.settings, title: "设置", icon: "gearshape")
+        }
+        .frame(height: 58)
+        .padding(.bottom, 20)
+        .background(
+            VStack(spacing: 0) {
+                Rectangle().fill(Theme.line).frame(height: 0.5)
+                Color(red: 0.051, green: 0.051, blue: 0.051)
+            }
+        )
+    }
+
+    private func tabItem(_ t: AppTab, title: String, icon: String) -> some View {
+        let active = tab == t
+        return Button(action: { onTab(t) }) {
+            VStack(spacing: 3) {
+                Image(systemName: icon)
+                    .font(.system(size: 20, weight: active ? .semibold : .regular))
+                Text(title).font(.system(size: 10))
+            }
+            .foregroundColor(active ? Theme.brand : Color(red: 0.4, green: 0.4, blue: 0.42))
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+
+    private var centerButton: some View {
+        Button(action: onCenter) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(Theme.brandGradient)
+                    .frame(width: 46, height: 34)
+                    .shadow(color: Theme.brand.opacity(0.45), radius: 6, x: 0, y: 2)
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundColor(.white)
+            }
+        }
+        .buttonStyle(PlainButtonStyle())
+        .frame(width: 60)
     }
 }

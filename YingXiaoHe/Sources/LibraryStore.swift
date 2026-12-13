@@ -52,6 +52,10 @@ final class LibraryStore: ObservableObject {
     @Published private(set) var favoriteIds: Set<String> = []
     @Published private(set) var historyIds: [String] = []
 
+    // MARK: - 播放器 Tab（首屏竖滑）当前序列与下标
+    @Published private(set) var playerVideos: [Video] = []
+    @Published private(set) var playerIndex: Int = 0
+
     private let favKey = "yxh_fav_v1"
     private let histKey = "yxh_hist_v1"
     private let hostKey = "yxh_host"
@@ -172,15 +176,26 @@ final class LibraryStore: ObservableObject {
         UserDefaults.standard.set([], forKey: favKey)
     }
 
-    /// 以某个视频为起点播放：返回「筛选结果」或「全库」中对应的播放序列
-    func playList(from video: Video, scope: [Video]? = nil) -> ([Video], Int) {
-        let base = scope ?? filtered
-        if let idx = base.firstIndex(where: { $0.id == video.id }) {
-            return (base, idx)
+    /// 设定播放器的当前序列与起点：播放器 Tab 读取 playerVideos / playerIndex
+    /// scope 传入则按该列表（如收藏 / 历史 / 分组），否则用筛选结果，筛选为空则回退全库
+    func startPlayback(_ video: Video, scope: [Video]? = nil) {
+        let base: [Video]
+        if let s = scope, !s.isEmpty {
+            base = s
+        } else if !filtered.isEmpty {
+            base = filtered
+        } else {
+            base = allVideos
         }
-        let all = allVideos
-        let idx = all.firstIndex(where: { $0.id == video.id }) ?? 0
-        return (all, idx)
+        guard !base.isEmpty else { return }
+        let idx = base.firstIndex(where: { $0.id == video.id }) ?? 0
+        playerVideos = base
+        playerIndex = idx
+    }
+
+    /// 播放器竖滑切换后回写当前下标
+    func setPlayerIndex(_ index: Int) {
+        playerIndex = index
     }
 
     // MARK: - 后台筛选 + 排序
