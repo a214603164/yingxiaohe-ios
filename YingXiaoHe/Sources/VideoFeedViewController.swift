@@ -129,8 +129,11 @@ final class VideoFeedViewController: UIViewController, UICollectionViewDataSourc
                                     at: .centeredVertically, animated: false)
     }
 
+    /// 本工程 Info.plist 里 UIViewControllerBasedStatusBarAppearance = NO，
+    /// 状态栏样式由 Info.plist 统一控制，因此这里用 UIApplication 的全局开关来隐藏。
+    /// （UIWindowScene.statusBarManager 并没有 setStatusBarHidden，只有 setStatusBarStyle）
     private func setStatus(hidden: Bool) {
-        view.window?.windowScene?.statusBarManager?.setStatusBarHidden(hidden, with: .fade)
+        UIApplication.shared.setStatusBarHidden(hidden, with: .fade)
     }
 
     override func viewDidLayoutSubviews() {

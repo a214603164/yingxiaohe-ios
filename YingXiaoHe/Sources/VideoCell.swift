@@ -160,7 +160,6 @@ final class VideoCell: UICollectionViewCell {
         panVideo = UIPanGestureRecognizer(target: self, action: #selector(handleVideoPan(_:)))
         panVideo.delegate = self
         panVideo.cancelsTouchesInView = false
-        panVideo.minimumDistance = 12
         contentView.addGestureRecognizer(panVideo)
 
         panBar = UIPanGestureRecognizer(target: self, action: #selector(handleBarPan(_:)))
@@ -404,7 +403,8 @@ extension VideoCell: UIGestureRecognizerDelegate {
         true
     }
 
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    // UIView 自身也有同名方法，这里必须标 override
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard gestureRecognizer === panVideo else { return true }
         // 起点落在进度条上时交给进度条处理
         let loc = panVideo.location(in: contentView)
