@@ -4,7 +4,8 @@ import SwiftUI
 struct ListPage: View {
     @EnvironmentObject var store: LibraryStore
     let play: PlayHandler
-    /// 点文件夹：选中该分组并切到视频库
+    let onEdit: (Video) -> Void
+    /// 点文件夹：下钻到该顶层目录并切到视频库
     let openGroup: (String) -> Void
 
     @State private var segment = 0
@@ -89,7 +90,7 @@ struct ListPage: View {
                         }
                     )
                 )
-                VideoGrid(videos: vids, onPlay: { play($0, vids) })
+                VideoGrid(videos: vids, onPlay: { play($0, vids) }, onEdit: onEdit)
             }
         }
     }
@@ -120,7 +121,7 @@ struct ListPage: View {
                                 .frame(width: 84)
                                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                             VStack(alignment: .leading, spacing: 5) {
-                                Text(v.title)
+                                Text(store.displayTitle(v))
                                     .font(.system(size: 14, weight: .medium))
                                     .foregroundColor(Theme.text)
                                     .lineLimit(1)

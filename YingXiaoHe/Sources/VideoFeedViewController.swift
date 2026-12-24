@@ -2,28 +2,37 @@ import UIKit
 
 /// 竖屏上下滑动视频流：UICollectionView 垂直分页 + cell 复用，常驻「播放器」Tab
 /// 只创建屏幕附近几个 cell，6271 条也不会撑爆内存
+/// 右侧操作：暂停/播放、收藏、全屏（隐藏底栏与状态栏）
 final class VideoFeedViewController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate, UICollectionViewDelegateFlowLayout {
 
     private let store: LibraryStore
     private var videos: [Video]
     private var startIndex: Int
     private let onIndexChange: (Int) -> Void
+    private let onToggleFullscreen: () -> Void
 
     private var collectionView: UICollectionView!
     private var currentIndex = 0
     private var didApplyStart = false
     private var userPaused = false
     private var boosting = false
+    private var isActive = true
+    private var isFullscreen = false
 
-    private let favButton = UIButton(type: .custom)
     private let playButton = UIButton(type: .custom)
+    private let favButton = UIButton(type: .custom)
+    private let fullButton = UIButton(type: .custom)
+    private let fullLabel = UILabel()
 
     init(store: LibraryStore, videos: [Video], startIndex: Int,
-         onIndexChange: @escaping (Int) -> Void) {
+         isFullscreen: Bool, onIndexChange: @escaping (Int) -> Void,
+         onToggleFullscreen: @escaping () -> Void) {
         self.store = store
         self.videos = videos
         self.startIndex = startIndex
+        self.isFullscreen = isFullscreen
         self.onIndexChange = onIndexChange
+        self.onToggleFullscreen = onToggleFullscreen
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -68,14 +77,60 @@ final class VideoFeedViewController: UIViewController, UICollectionViewDataSourc
             || newVideos.last?.id != videos.last?.id
         videos = newVideos
         startIndex = newStart
+        guard !newVideos.isEmpty else {
+            collectionView.reloadData()
+            didApplyStart = false
+            return
+        }
         if changed {
             collectionView.reloadData()
             didApplyStart = false
             applyStart(animated: false)
-        } else if newStart != currentIndex, !newVideos.isEmpty {
+        } else if newStart != currentIndex {
             userPaused = false
             scrollToIndex(newStart, animated: true)
         }
+    }
+
+    /// Tab 切走 / 切回时由外部调用：切走暂停并恢复状态栏，切回继续当前视频
+    func setActive(_ active: Bool) {
+        guard isActive != active else { return }
+        isActive = active
+        if active {
+            playCurrent()
+            updateUI()
+        } else {
+            endBoost()
+            collectionView?.visibleCells.forEach { ($0 as? VideoCell)?.pause() }
+        }
+        // 状态栏只在「全屏 且 当前 Tab 就是播放器」时隐藏
+        setStatus(hidden: isFullscreen && active)
+    }
+
+    /// 全屏开关：隐藏底栏由 SwiftUI 侧负责，这里负责状态栏与画面归位
+    func applyFullscreen(_ fullscreen: Bool, animate: Bool = true) {
+        let changed = isFullscreen != fullscreen
+        isFullscreen = fullscreen
+        updateFullscreenUI()
+        if changed || !didApplyStart {
+            setStatus(hidden: fullscreen && isActive)
+        }
+        guard changed, animate else { return }
+        // 底栏收起会让画面变高，等布局真正完成后再吸附回当前这一屏
+        pendingSnap = true
+    }
+
+    private var pendingSnap = false
+
+    private func snapToCurrent() {
+        guard !videos.isEmpty else { return }
+        collectionView.layoutIfNeeded()
+        collectionView.scrollToItem(at: IndexPath(item: currentIndex, section: 0),
+                                    at: .centeredVertically, animated: false)
+    }
+
+    private func setStatus(hidden: Bool) {
+        view.window?.windowScene?.statusBarManager?.setStatusBarHidden(hidden, with: .fade)
     }
 
     override func viewDidLayoutSubviews() {
@@ -88,9 +143,14 @@ final class VideoFeedViewController: UIViewController, UICollectionViewDataSourc
         if !didApplyStart, !videos.isEmpty, view.bounds.height > 0 {
             applyStart(animated: false)
         }
+        if pendingSnap, view.bounds.height > 0 {
+            pendingSnap = false
+            snapToCurrent()
+        }
     }
 
     private func applyStart(animated: Bool) {
+        guard !videos.isEmpty else { return }
         didApplyStart = true
         let idx = clamp(startIndex)
         currentIndex = idx
@@ -105,13 +165,20 @@ final class VideoFeedViewController: UIViewController, UICollectionViewDataSourc
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        guard isActive else { return }
         playCurrent()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        setStatus(hidden: isFullscreen && isActive)
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         endBoost()
         collectionView?.visibleCells.forEach { ($0 as? VideoCell)?.pause() }
+        setStatus(hidden: false)
     }
 
     // MARK: - 悬浮控件
@@ -120,8 +187,7 @@ final class VideoFeedViewController: UIViewController, UICollectionViewDataSourc
         let stack = UIStackView(arrangedSubviews: [
             makeAction(button: playButton, icon: "pause.fill", title: "暂停", selector: #selector(playTapped)),
             makeAction(button: favButton, icon: "heart", title: "收藏", selector: #selector(favTapped)),
-            makeAction(button: UIButton(type: .custom), icon: "chevron.up", title: "上一个", selector: #selector(prevTapped)),
-            makeAction(button: UIButton(type: .custom), icon: "chevron.down", title: "下一个", selector: #selector(nextTapped))
+            makeAction(button: fullButton, icon: "arrow.up.left.and.arrow.down.right", title: "全屏", selector: #selector(fullscreenTapped), labelHolder: fullLabel)
         ])
         stack.axis = .vertical
         stack.alignment = .center
@@ -132,9 +198,10 @@ final class VideoFeedViewController: UIViewController, UICollectionViewDataSourc
             stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
             stack.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -28)
         ])
+        updateFullscreenUI()
     }
 
-    private func makeAction(button: UIButton, icon: String, title: String, selector: Selector) -> UIView {
+    private func makeAction(button: UIButton, icon: String, title: String, selector: Selector, labelHolder: UILabel? = nil) -> UIView {
         let config = UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
         button.setImage(UIImage(systemName: icon, withConfiguration: config), for: .normal)
         button.tintColor = .white
@@ -146,7 +213,8 @@ final class VideoFeedViewController: UIViewController, UICollectionViewDataSourc
         button.heightAnchor.constraint(equalToConstant: 46).isActive = true
         button.addTarget(self, action: selector, for: .touchUpInside)
 
-        let label = UILabel()
+        // 传入 labelHolder 时直接复用它作为显示文字，保证后续能改到界面上
+        let label = labelHolder ?? UILabel()
         label.text = title
         label.textColor = UIColor.white.withAlphaComponent(0.9)
         label.font = .systemFont(ofSize: 10, weight: .medium)
@@ -157,6 +225,25 @@ final class VideoFeedViewController: UIViewController, UICollectionViewDataSourc
         wrapper.alignment = .center
         wrapper.spacing = 4
         return wrapper
+    }
+
+    private func setButton(_ button: UIButton, icon: String) {
+        let config = UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
+        button.setImage(UIImage(systemName: icon, withConfiguration: config), for: .normal)
+    }
+
+    private func updateFullscreenUI() {
+        let enterIcon = "arrow.up.left.and.arrow.down.right"
+        if isFullscreen {
+            let config = UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
+            let shrink = UIImage(systemName: "arrow.down.right.and.arrow.up.left", withConfiguration: config)
+                ?? UIImage(systemName: enterIcon, withConfiguration: config)
+            fullButton.setImage(shrink, for: .normal)
+            fullLabel.text = "退出"
+        } else {
+            setButton(fullButton, icon: enterIcon)
+            fullLabel.text = "全屏"
+        }
     }
 
     // MARK: - 交互
@@ -206,8 +293,9 @@ final class VideoFeedViewController: UIViewController, UICollectionViewDataSourc
         updateUI()
     }
 
-    @objc private func prevTapped() { scrollToIndex(currentIndex - 1, animated: true) }
-    @objc private func nextTapped() { scrollToIndex(currentIndex + 1, animated: true) }
+    @objc private func fullscreenTapped() {
+        onToggleFullscreen()
+    }
 
     private func clamp(_ idx: Int) -> Int {
         max(0, min(idx, max(videos.count - 1, 0)))
@@ -260,7 +348,9 @@ final class VideoFeedViewController: UIViewController, UICollectionViewDataSourc
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: VideoCell.reuseId, for: indexPath) as! VideoCell
-        cell.configure(with: videos[indexPath.item], index: indexPath.item, total: videos.count)
+        let video = videos[indexPath.item]
+        cell.configure(with: video, index: indexPath.item, total: videos.count,
+                       title: store.displayTitle(video), note: store.note(of: video))
         cell.onToggle = { [weak self] in self?.togglePlay() }
         return cell
     }

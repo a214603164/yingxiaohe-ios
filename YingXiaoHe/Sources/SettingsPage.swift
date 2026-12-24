@@ -7,9 +7,12 @@ struct SettingsPage: View {
     private enum Section: Int { case server, library, preference, data, about }
 
     @State private var section: Section? = nil
+    @State private var showManage = false
 
     var body: some View {
-        if let s = section {
+        if showManage {
+            VideoManageView(store: store, onBack: { showManage = false })
+        } else if let s = section {
             detail(s)
         } else {
             menu
@@ -45,6 +48,10 @@ struct SettingsPage: View {
                     menuRow(icon: "trash", color: Theme.text, title: "数据管理",
                            trailing: AnyView(EmptyView()),
                            action: { section = .data })
+                    separator(inset: 52)
+                    menuRow(icon: "eye.slash", color: Theme.text, title: "已隐藏 / 已移除",
+                           trailing: AnyView(Text("\(store.hiddenIds.count + store.removedIds.count) 个").font(.system(size: 13)).foregroundColor(Theme.secondaryText)),
+                           action: { showManage = true })
                     separator(inset: 52)
                     menuRow(icon: "info.circle", color: Theme.text, title: "关于",
                            trailing: AnyView(Text("v1.0").font(.system(size: 13)).foregroundColor(Theme.secondaryText)),
@@ -245,8 +252,11 @@ struct SettingsPage: View {
         wrap(AnyView(
             VStack(spacing: 0) {
                 infoRow("视频总数", "\(store.allVideos.count)")
+                separator(); infoRow("可显示", "\(store.visibleVideos.count)")
                 separator(); infoRow("文件夹", "\(store.groups.count)")
                 separator(); infoRow("已收藏", "\(store.favoriteIds.count)")
+                separator(); infoRow("本地隐藏", "\(store.hiddenIds.count)")
+                separator(); infoRow("本地移除", "\(store.removedIds.count)")
                 separator(); infoRow("观看记录", "\(store.historyIds.count)")
                 if let d = store.lastUpdated {
                     separator(); infoRow("最近同步", timeString(d))
@@ -300,6 +310,11 @@ struct SettingsPage: View {
     private var dataRows: some View {
         wrap(AnyView(
             VStack(spacing: 0) {
+                actionRow(title: "管理已隐藏 / 已移除（\(store.hiddenIds.count + store.removedIds.count)）",
+                          icon: "eye.slash", color: Theme.brand) {
+                    showManage = true
+                }
+                separator()
                 actionRow(title: "清空观看历史", icon: "clock", color: Theme.text) {
                     store.clearHistory()
                 }

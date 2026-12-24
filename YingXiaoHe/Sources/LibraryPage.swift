@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// 视频库：深色头部 + 搜索 + 文件夹筛选 + 排序 + 分页网格
+/// 视频库：深色头部 + 搜索 + 目录面包屑 + 子文件夹下钻 + 排序 + 分页网格
 struct LibraryPage: View {
     @EnvironmentObject var store: LibraryStore
     let play: PlayHandler
+    /// 长按卡片「修改信息」等管理动作
+    let onEdit: (Video) -> Void
 
     var body: some View {
         ScrollView {
@@ -11,7 +13,8 @@ struct LibraryPage: View {
                 PullToRefreshView()
                 header
                 searchBar
-                folderChips
+                breadcrumb
+                subfolderChips
                 sortChips
                 content
             }
@@ -48,7 +51,7 @@ struct LibraryPage: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundColor(Theme.secondaryText)
-            TextField("搜索视频名称", text: Binding(
+            TextField("搜索视频名称或别名", text: Binding(
                 get: { store.keyword },
                 set: { store.keyword = $0 }
             ))
@@ -72,35 +75,83 @@ struct LibraryPage: View {
         .padding(.horizontal, Theme.pagePadding)
     }
 
-    // MARK: - 文件夹筛选
+    // MARK: - 目录面包屑（每一层都能点回去）
 
-    private var folderChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                chip(name: "全部", count: store.allVideos.count, selected: store.selectedGroup == nil) {
-                    store.selectedGroup = nil
-                }
-                ForEach(store.groups) { g in
-                    chip(name: g.name, count: g.count, selected: store.selectedGroup == g.name) {
-                        store.selectedGroup = g.name
+    @ViewBuilder
+    private var breadcrumb: some View {
+        if !store.folderPath.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    crumbButton(text: "全部视频", current: false) { store.jumpToFolderDepth(0) }
+                    ForEach(Array(store.folderPath.enumerated()), id: \.offset) { idx, name in
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundColor(Theme.secondaryText)
+                        crumbButton(text: name, current: idx == store.folderPath.count - 1) {
+                            store.jumpToFolderDepth(idx + 1)
+                        }
                     }
                 }
+                .padding(.horizontal, Theme.pagePadding)
             }
-            .padding(.horizontal, Theme.pagePadding)
         }
     }
 
-    private func chip(name: String, count: Int, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func crumbButton(text: String, current: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 5) {
-                Text(name).font(.system(size: 13, weight: selected ? .semibold : .regular))
-                Text("\(count)").font(.system(size: 10))
-                    .foregroundColor(selected ? .white.opacity(0.85) : Theme.secondaryText)
+            Text(text)
+                .font(.system(size: 12, weight: current ? .semibold : .regular))
+                .foregroundColor(current ? Theme.text : Theme.brand)
+                .lineLimit(1)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.card))
+        }
+        .buttonStyle(PlainButtonStyle())
+    }
+
+    // MARK: - 当前层级的子文件夹（点进去就是下一层）
+
+    @ViewBuilder
+    private var subfolderChips: some View {
+        if !store.folderPath.isEmpty || !store.subfolders.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    if !store.folderPath.isEmpty {
+                        Button(action: { store.jumpToFolderDepth(store.folderPath.count - 1) }) {
+                            HStack(spacing: 5) {
+                                Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
+                                Text("上一级").font(.system(size: 13))
+                            }
+                            .foregroundColor(Theme.brand)
+                            .padding(.horizontal, 13).padding(.vertical, 7)
+                            .background(Capsule().fill(Theme.brand.opacity(0.14)))
+                            .overlay(Capsule().stroke(Theme.brand.opacity(0.4), lineWidth: 0.5))
+                        }
+                        .buttonStyle(PlainButtonStyle())
+                    }
+                    ForEach(store.subfolders) { f in
+                        folderChip(f)
+                    }
+                }
+                .padding(.horizontal, Theme.pagePadding)
             }
-            .foregroundColor(selected ? .white : Theme.text)
+        }
+    }
+
+    private func folderChip(_ f: VideoGroup) -> some View {
+        Button(action: { store.enterFolder(f.name) }) {
+            HStack(spacing: 5) {
+                Image(systemName: "folder.fill").font(.system(size: 11))
+                Text(f.name).font(.system(size: 13, weight: .regular))
+                    .lineLimit(1)
+                Text("\(f.count)").font(.system(size: 10))
+                    .foregroundColor(Theme.secondaryText)
+            }
+            .foregroundColor(Theme.text)
             .padding(.horizontal, 13).padding(.vertical, 7)
-            .background(CapsuleFill(selected: selected))
-            .overlay(Capsule().stroke(selected ? Color.clear : Theme.line, lineWidth: 0.5))
+            .background(CapsuleFill(selected: false))
+            .overlay(Capsule().stroke(Theme.line, lineWidth: 0.5))
         }
         .buttonStyle(PlainButtonStyle())
     }
@@ -149,18 +200,23 @@ struct LibraryPage: View {
                 action: { store.load(force: true) }
             )
         } else if store.pageItems.isEmpty {
-            EmptyStateView(
-                systemImage: "magnifyingglass",
-                title: "没有匹配的视频",
-                message: "试试换个关键词，或清除分类 / 排序条件",
-                actionTitle: "清除筛选",
-                action: { store.clearFilter() }
-            )
+            if store.folderPath.isEmpty && store.keyword.isEmpty {
+                EmptyStateView(systemImage: "magnifyingglass", title: emptyTitle, message: emptyMessage)
+            } else {
+                EmptyStateView(
+                    systemImage: "magnifyingglass",
+                    title: emptyTitle,
+                    message: emptyMessage,
+                    actionTitle: "清除筛选",
+                    action: { store.clearFilter() }
+                )
+            }
         } else {
             listHeader
             VideoGrid(
                 videos: store.pageItems,
                 onPlay: { play($0, store.filtered) },
+                onEdit: onEdit,
                 onLoadMore: { store.loadMore() }
             )
             if store.hasMore {
@@ -181,15 +237,30 @@ struct LibraryPage: View {
         }
     }
 
+    private var emptyTitle: String {
+        if !store.folderPath.isEmpty { return "这个文件夹里没有视频" }
+        if store.hiddenIds.isEmpty && store.removedIds.isEmpty { return "没有匹配的视频" }
+        return "没有可显示的视频"
+    }
+
+    private var emptyMessage: String {
+        if !store.folderPath.isEmpty { return "该层级及其子文件夹内没有视频，或都已被隐藏 / 移除" }
+        if !store.keyword.isEmpty { return "试试换个关键词，或清除目录 / 排序条件" }
+        if !store.hiddenIds.isEmpty || !store.removedIds.isEmpty {
+            return "有 \(store.hiddenIds.count + store.removedIds.count) 个视频被本地隐藏或移除，可在「设置 → 数据管理」恢复"
+        }
+        return "服务器里没有视频，请先在服务端添加扫描文件夹"
+    }
+
     private var listHeader: some View {
         SectionHeaderView(
-            title: store.selectedGroup ?? (store.keyword.isEmpty ? "全部视频" : "搜索结果"),
+            title: store.currentFolderName ?? (store.keyword.isEmpty ? "全部视频" : "搜索结果"),
             subtitle: "共 \(store.filtered.count) 个 · 已显示 \(store.pageItems.count) 个",
             trailing: AnyView(
                 Group {
-                    if store.selectedGroup != nil || !store.keyword.isEmpty {
+                    if !store.folderPath.isEmpty || !store.keyword.isEmpty {
                         Button(action: { store.clearFilter() }) {
-                            Text("清除筛选").font(.caption).foregroundColor(Theme.brand)
+                            Text("回到全部").font(.caption).foregroundColor(Theme.brand)
                         }
                     }
                 }

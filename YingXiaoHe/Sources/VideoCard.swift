@@ -100,6 +100,7 @@ struct VideoCard: View {
     @EnvironmentObject var store: LibraryStore
     let video: Video
     let onPlay: (Video) -> Void
+    var onEdit: ((Video) -> Void)? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -132,15 +133,23 @@ struct VideoCard: View {
                 .padding(7)
             }
 
-            Text(video.title)
+            Text(store.displayTitle(video))
                 .font(.system(size: 13, weight: .medium))
                 .foregroundColor(Theme.text)
                 .lineLimit(2)
                 .frame(height: 34, alignment: .top)
 
+            // 本地备注（有才显示）
+            if !store.note(of: video).isEmpty {
+                Text(store.note(of: video))
+                    .font(.system(size: 10))
+                    .foregroundColor(Theme.brand.opacity(0.9))
+                    .lineLimit(1)
+            }
+
             HStack(spacing: 4) {
                 Image(systemName: "folder.fill").font(.system(size: 9))
-                Text(video.groupName).font(.system(size: 10)).lineLimit(1)
+                Text(video.pathText).font(.system(size: 10)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
                 if let d = video.dateDisplay {
                     Text(d).font(.system(size: 9))
@@ -152,6 +161,30 @@ struct VideoCard: View {
         .cardStyle()
         .contentShape(Rectangle())
         .onTapGesture { onPlay(video) }
+        .contextMenu { manageMenu }
+    }
+
+    /// 长按卡片：收藏 / 修改信息 / 隐藏 / 移除。隐藏与移除都只在本 App 生效。
+    @ViewBuilder
+    private var manageMenu: some View {
+        Button(action: { store.toggleFavorite(video.id) }) {
+            if store.isFavorite(video.id) {
+                Label("取消收藏", systemImage: "heart.slash")
+            } else {
+                Label("收藏", systemImage: "heart")
+            }
+        }
+        if let edit = onEdit {
+            Button(action: { edit(video) }) {
+                Label("修改信息", systemImage: "pencil")
+            }
+        }
+        Button(action: { store.hideVideo(video) }) {
+            Label("隐藏此视频", systemImage: "eye.slash")
+        }
+        Button(action: { store.removeVideo(video) }) {
+            Label("从视频库移除", systemImage: "trash")
+        }
     }
 }
 
@@ -160,6 +193,7 @@ struct VideoCard: View {
 struct VideoGrid: View {
     let videos: [Video]
     let onPlay: (Video) -> Void
+    var onEdit: ((Video) -> Void)? = nil
     var onLoadMore: (() -> Void)? = nil
 
     private var columns: [GridItem] {
@@ -172,7 +206,7 @@ struct VideoGrid: View {
     var body: some View {
         LazyVGrid(columns: columns, spacing: Theme.gridGap) {
             ForEach(videos, id: \.id) { v in
-                VideoCard(video: v, onPlay: onPlay)
+                VideoCard(video: v, onPlay: onPlay, onEdit: onEdit)
                     .onAppear {
                         if v.id == videos.last?.id { onLoadMore?() }
                     }

@@ -61,6 +61,38 @@ struct Video: Decodable, Identifiable, Hashable {
         return last.isEmpty ? r : last
     }
 
+    /// 该视频在库中的完整目录层级：顶层是扫描根目录名，后面依次是 rel 里的各级子目录。
+    /// 例：root = "E:\电影"，rel = "2024\科幻\dune.mp4" → ["电影", "2024", "科幻"]
+    /// rel 缺失或只含文件名时，退化为单层 [groupName]，不会崩。
+    var folderComponents: [String] {
+        var parts: [String] = [groupName]
+        guard let r = rel, !r.isEmpty else { return parts }
+        let norm = r.replacingOccurrences(of: "\\", with: "/")
+        let dir = (norm as NSString).deletingLastPathComponent
+        if dir.isEmpty || dir == "." { return parts }
+        for raw in dir.split(separator: "/") {
+            let seg = raw.trimmingCharacters(in: .whitespaces)
+            if seg.isEmpty || seg == "." { continue }
+            // rel 里若把根目录名又带上了一层，去掉避免重复
+            if parts.count == 1 && seg == parts[0] { continue }
+            parts.append(seg)
+        }
+        return parts
+    }
+
+    /// 目录层级拼成可读路径，用于修改信息页展示
+    var pathText: String {
+        folderComponents.joined(separator: " / ")
+    }
+
+    /// path 是否落在 prefix 目录这一层或其更深层（prefix 为空表示全部）
+    static func isUnder(_ path: [String], _ prefix: [String]) -> Bool {
+        guard !prefix.isEmpty else { return true }
+        guard path.count >= prefix.count else { return false }
+        for i in 0..<prefix.count where path[i] != prefix[i] { return false }
+        return true
+    }
+
     var extDisplay: String {
         let e = ext ?? (name as NSString).pathExtension
         return e.isEmpty ? "VIDEO" : e.uppercased()
